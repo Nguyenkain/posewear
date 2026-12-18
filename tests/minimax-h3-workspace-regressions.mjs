@@ -117,16 +117,24 @@ try {
   assert.ok(await page.locator('#cfMiniMaxW').isVisible());
   assert.ok(await page.locator('#cfCheckpointW').isHidden());
 
+  // Auto-connected on startup / open: models and LoRAs populate before clicking Test Connection
+  await page.locator(`#cfMmUnet option[value="${unets[1]}"]`).waitFor({ state: 'attached' });
+  await page.locator(`#cfMmLora option[value="${loras[0]}"]`).waitFor({ state: 'attached' });
+  assert.equal(await page.locator('#cfMmUnet').inputValue(), unets[1]);
+  assert.equal(await page.locator('#cfMmClip').inputValue(), clips[0]);
+  assert.equal(await page.locator('#cfMmVae').inputValue(), vaes[0]);
+
+  await page.locator('#cfMmAdv summary').click();
+  await page.locator('#cfMmLora').selectOption(loras[0]);
+  assert.ok(await page.locator('#cfMmLoraStrW').isVisible());
+
   const [statusReply] = await Promise.all([
     page.waitForResponse(r => r.url().includes('/api/local/status?preset=minimax-h3')),
     page.locator('#cfTest').click(),
   ]);
   assert.ok(statusReply.ok());
   await page.locator('#cfMsg.good').waitFor();
-
-  assert.equal(await page.locator('#cfMmUnet').inputValue(), unets[1]);
-  assert.equal(await page.locator('#cfMmClip').inputValue(), clips[0]);
-  assert.equal(await page.locator('#cfMmVae').inputValue(), vaes[0]);
+  assert.equal(await page.locator('#cfMmLora').inputValue(), loras[0]);
 
   await page.locator('#cfMmMp').selectOption('4');
   await page.locator('#cfMmPe').check();
@@ -161,6 +169,8 @@ try {
   assert.equal(submittedGraph['6'].inputs.cfg, 1);
   assert.equal(submittedGraph['6'].inputs.sampler_name, 'euler');
   assert.equal(submittedGraph['6'].inputs.scheduler, 'simple');
+  assert.equal(submittedGraph['10'].class_type, 'LoraLoaderModelOnly');
+  assert.equal(submittedGraph['10'].inputs.lora_name, loras[0]);
 
   const [histRec] = await page.evaluate(async () => WB.db.hist());
   assert.equal(histRec.prov, 'local');

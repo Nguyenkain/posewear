@@ -1951,6 +1951,9 @@
     setKeyMasked(true);
     cfgFill(cfg);
     openDialog($('#cfg'), $('[name=prov]:checked'));
+    if (isMiniMaxMode(cfg) && !mmModels.unets.length) {
+      loadMiniMaxStatus({ autoApplyCfg: true });
+    }
   }
   const cfgClose = () => {
     cancelConnectionCheck();
@@ -1970,10 +1973,16 @@
       if (draft.prov === cfg.prov) cfgFill(cfg);
       else cfgFill({ ...draft, base: '', key: '', model: '', proxy: draft.prov === 'seedream' });
       if (draft.prov === 'seedream') msg('火山方舟接口不允许浏览器跨域，已开启本站代理');
+      if (isMiniMaxMode(cfgRead()) && !mmModels.unets.length) loadMiniMaxStatus();
     };
   });
   $('#cfProto').onchange = relayFields;
-  $('#cfComfyMode').onchange = syncComfyFields;
+  $('#cfComfyMode').onchange = () => {
+    syncComfyFields();
+    if ($('[name=prov]:checked').value === 'local' && localPreset && $('#cfComfyMode').value === 'minimax-h3' && !mmModels.unets.length) {
+      loadMiniMaxStatus();
+    }
+  };
   $('#cfMmPe').onchange = syncComfyFields;
   $('#cfMmLora').onchange = syncComfyFields;
   for (const input of [$('#cfBase'), $('#cfModel'), $('#cfProto')]) {
@@ -2051,9 +2060,78 @@
     $('#cfMsg').textContent = '';
   });
 
+  async function loadMiniMaxStatus({ silent = false, autoApplyCfg = false } = {}) {
+    let check = null;
+    if (!silent) {
+      cancelConnectionCheck();
+      check = new AbortController();
+      connectionCheck = check;
+      msg('正在连接…');
+    }
+    try {
+      const reply = await fetch('/api/local/status?preset=minimax-h3', {
+        headers: { 'x-posewear-local': '1' },
+        ...(check ? { signal: check.signal } : {}),
+      });
+      if (check?.signal.aborted) return;
+      if (!reply.ok) {
+        if (silent) return;
+        if (localPreset && reply.status === 503) throw Error('无法连接本机 ComfyUI。请先启动服务，再测试连接。');
+        throw Error(await reply.text());
+      }
+      const status = await reply.json();
+      if (check?.signal.aborted) return;
+      mmModels = {
+        unets: status.unets || [],
+        clips: status.clips || [],
+        vaes: status.vaes || [],
+        loras: status.loras || [],
+      };
+      const d = status.defaults || {};
+      if (autoApplyCfg && status.supported) {
+        if (!cfg.mmUnet && d.unet) cfg.mmUnet = d.unet;
+        if (!cfg.mmClip && d.clip) cfg.mmClip = d.clip;
+        if (!cfg.mmVae && d.vae) cfg.mmVae = d.vae;
+        if (!cfg.mmPeClip && d.peClip) cfg.mmPeClip = d.peClip;
+        render();
+      }
+      if (!$('#cfg').hidden && isMiniMaxMode(cfgRead())) {
+        showMiniMaxModels({
+          mmUnet: $('#cfMmUnet').value || (autoApplyCfg ? cfg.mmUnet : '') || d.unet || '',
+          mmClip: $('#cfMmClip').value || (autoApplyCfg ? cfg.mmClip : '') || d.clip || '',
+          mmVae: $('#cfMmVae').value || (autoApplyCfg ? cfg.mmVae : '') || d.vae || '',
+          mmPeClip: $('#cfMmPeClip').value || (autoApplyCfg ? cfg.mmPeClip : '') || d.peClip || '',
+          mmLora: $('#cfMmLora').value || (autoApplyCfg ? cfg.mmLora : '') || '',
+        }, mmModels);
+        syncComfyFields();
+        if (!status.supported) {
+          msg('ComfyUI 未找到 MiniMaxH3ImageConditioning 节点，请先将 ComfyUI 更新至 v0.45.0 及以上。', 1);
+          return;
+        }
+        if (!mmModels.unets.length || !mmModels.clips.length || !mmModels.vaes.length) {
+          msg('ComfyUI 已连接，但未检测到可用的 MiniMax H3 模型文件', 1);
+          return;
+        }
+        if (!silent || !$('#cfMsg').textContent) {
+          msg(status.peSupported
+            ? 'MiniMax H3 已连接（Prompt Enhancer 可用）'
+            : 'MiniMax H3 已连接（未检测到 TextGenerateV2，Prompt Enhancer 不可用）');
+        }
+      }
+    } catch (error) {
+      if (!silent && !check?.signal.aborted) msg(error.message, 1);
+    } finally {
+      if (check && connectionCheck === check) connectionCheck = null;
+    }
+  }
+
   $('#cfTest').onclick = async () => {
     const settings = cfgRead();
     cancelConnectionCheck();
+    if (isMiniMaxMode(settings)) {
+      await loadMiniMaxStatus();
+      return;
+    }
     if (settings.prov !== 'local') {
       if (!settings.key) return msg('请先填写 API Key', 1);
       const invalid = configError(settings);
@@ -2068,38 +2146,11 @@
         if (!check.signal.aborted) msg(result);
         return;
       }
-      const statusUrl = isMiniMaxMode(settings) ? '/api/local/status?preset=minimax-h3' : '/api/local/status';
-      const reply = await fetch(statusUrl, { headers: { 'x-posewear-local': '1' }, signal: check.signal });
+      const reply = await fetch('/api/local/status', { headers: { 'x-posewear-local': '1' }, signal: check.signal });
       if (localPreset && reply.status === 503) throw Error('无法连接本机 ComfyUI。请先启动服务，再测试连接。');
       if (!reply.ok) throw Error(await reply.text());
       const status = await reply.json();
       if (check.signal.aborted) return;
-      if (isMiniMaxMode(settings)) {
-        mmModels = {
-          unets: status.unets || [],
-          clips: status.clips || [],
-          vaes: status.vaes || [],
-          loras: status.loras || [],
-        };
-        const d = status.defaults || {};
-        showMiniMaxModels({
-          mmUnet: $('#cfMmUnet').value || d.unet || '',
-          mmClip: $('#cfMmClip').value || d.clip || '',
-          mmVae: $('#cfMmVae').value || d.vae || '',
-          mmPeClip: $('#cfMmPeClip').value || d.peClip || '',
-          mmLora: $('#cfMmLora').value || '',
-        }, mmModels);
-        syncComfyFields();
-        if (!status.supported) {
-          return msg('ComfyUI 未找到 MiniMaxH3ImageConditioning 节点，请先将 ComfyUI 更新至 v0.45.0 及以上。', 1);
-        }
-        if (!mmModels.unets.length || !mmModels.clips.length || !mmModels.vaes.length) {
-          return msg('ComfyUI 已连接，但未检测到可用的 MiniMax H3 模型文件', 1);
-        }
-        return msg(status.peSupported
-          ? 'MiniMax H3 已连接（Prompt Enhancer 可用）'
-          : 'MiniMax H3 已连接（未检测到 TextGenerateV2，Prompt Enhancer 不可用）');
-      }
       if (localPreset) {
         checkpoints = status.checkpoints;
         showCheckpoints($('#cfCheckpoint').value, checkpoints);
@@ -3243,6 +3294,7 @@
   };
 
   restoreTasks().catch(() => toast('无法读取生成记录，请检查浏览器存储权限'));
+  if (isMiniMaxMode(cfg)) loadMiniMaxStatus({ silent: true, autoApplyCfg: true }).catch(() => {});
   if (document.body.classList.contains('studio')) WB.show();
   if (location.hash === '#studio') {
     const resetScroll = () => scrollTo(0, 0);
