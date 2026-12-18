@@ -1316,6 +1316,7 @@
     document.body.classList.toggle('depth', t === 'depth');
 
     if (t === 'studio') {
+      if (trayOpen) closeTray(false);
       selectTab(t);
       document.title = '工作台 · 衣姿 PoseWear';
       history.replaceState(null, '', '#studio');

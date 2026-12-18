@@ -9192,3 +9192,6 @@ a.hlb-ref:hover {
     transition-duration: .01ms !important;
   }
 }
+
+body:not(.studio) #tgStudioHint { display: none; }
+#tgStudioHint { margin: 0; padding: 6px 10px; border-radius: 8px; background: var(--sf); color: var(--tx2); font-size: 12px; }
