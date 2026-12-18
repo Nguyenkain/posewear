@@ -10,6 +10,7 @@
     "deploy": "python3 tests/check_csp.py \"${POSEWEAR_STAGING:?Set POSEWEAR_STAGING to a fresh staging copy}\" && cd \"$POSEWEAR_STAGING\" && wrangler pages deploy . --project-name posewear --branch main",
     "start": "node scripts/preview.mjs",
     "start:minimax": "node scripts/preview.mjs --preset=minimax-h3",
+    "start:qwen21": "node scripts/preview.mjs --preset=qwen-image-2.1",
     "mcp": "node mcp/server.mjs",
     "test:offline": "node tests/run.mjs --offline"
   },

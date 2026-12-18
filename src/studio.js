@@ -17,7 +17,8 @@
   const PROV = { ...providers };
   const localEngine = document.documentElement.dataset.localEngine;
   const localPreset = document.documentElement.dataset.localPreset === '1';
-  const defaultComfyPreset = document.documentElement.dataset.localComfyPreset === 'minimax-h3' ? 'minimax-h3' : 'img2img';
+  const rawComfyPreset = document.documentElement.dataset.localComfyPreset;
+  const defaultComfyPreset = ['minimax-h3', 'qwen-image-2.1'].includes(rawComfyPreset) ? rawComfyPreset : 'img2img';
 
   $('#cfLocalSetup').hidden = !!localEngine;
   if (localEngine) {
@@ -33,10 +34,17 @@
 
   const isMiniMaxMode = (settings = cfg) =>
     settings.prov === 'local' && localPreset && settings.comfyMode === 'minimax-h3';
+  const isQwen21Mode = (settings = cfg) =>
+    settings.prov === 'local' && localPreset && settings.comfyMode === 'qwen-image-2.1';
+  const activeComfyPreset = (settings = cfg) =>
+    isMiniMaxMode(settings) ? 'minimax-h3' : isQwen21Mode(settings) ? 'qwen-image-2.1' : null;
 
   const configured = (settings = cfg) => {
     if (isMiniMaxMode(settings)) {
       return Boolean(localEngine && settings.mmUnet && settings.mmClip && settings.mmVae && (!settings.mmPe || settings.mmPeClip));
+    }
+    if (isQwen21Mode(settings)) {
+      return Boolean(localEngine && settings.q21Unet && settings.q21Clip && settings.q21Vae && (!settings.q21Pe || settings.q21PeClip));
     }
     return settings.prov === 'local'
       ? !!localEngine && (!localPreset || !!settings.checkpoint)
@@ -44,7 +52,7 @@
   };
 
   const defaultConfig = {
-    prov: localEngine && (!localPreset || defaultComfyPreset === 'minimax-h3') ? 'local' : 'openai',
+    prov: localEngine && (!localPreset || defaultComfyPreset !== 'img2img') ? 'local' : 'openai',
     base: '',
     key: '',
     model: '',
@@ -66,6 +74,18 @@
     mmLora: '',
     mmLoraStr: '1',
     mmAutoTags: true,
+    q21Unet: '',
+    q21Clip: '',
+    q21Vae: '',
+    q21Res: '1024',
+    q21Turbo: 'auto',
+    q21Steps: '25',
+    q21Cfg: '1',
+    q21Lora: '',
+    q21LoraStr: '1',
+    q21Cache: true,
+    q21Pe: false,
+    q21PeClip: '',
   };
   const storedConfig = LS('wbCfg');
   const cfg = { ...defaultConfig, ...(Object.hasOwn(PROV, storedConfig?.prov) ? storedConfig : {}) };
@@ -174,6 +194,7 @@
   // ---------- Helpers ----------
   const modelOf = (settings = cfg) => {
     if (isMiniMaxMode(settings)) return settings.mmUnet || 'MiniMax H3 Image';
+    if (isQwen21Mode(settings)) return settings.q21Unet || 'Qwen-Image 2.1';
     return settings.prov === 'local' && localPreset
       ? settings.checkpoint
       : (settings.model || '').trim() || PROV[settings.prov].model;
@@ -181,7 +202,7 @@
 
   const provLabel = () =>
     configured()
-      ? [PROV[cfg.prov].name, (cfg.prov !== 'local' || isMiniMaxMode(cfg)) && modelOf()].filter(Boolean).join(' · ')
+      ? [PROV[cfg.prov].name, (cfg.prov !== 'local' || activeComfyPreset(cfg)) && modelOf()].filter(Boolean).join(' · ')
       : '';
 
   function configError(settings) {
@@ -190,6 +211,15 @@
         return '请先测试连接并选择 MiniMax H3 的 UNET / CLIP / VAE 模型';
       }
       if (settings.mmPe && !settings.mmPeClip) {
+        return '启用 Prompt Enhancer 时需要选择 PE 文本模型';
+      }
+      return '';
+    }
+    if (isQwen21Mode(settings)) {
+      if (!settings.q21Unet || !settings.q21Clip || !settings.q21Vae) {
+        return '请先测试连接并选择 Qwen-Image 2.1 的 UNET / CLIP / VAE 模型';
+      }
+      if (settings.q21Pe && !settings.q21PeClip) {
         return '启用 Prompt Enhancer 时需要选择 PE 文本模型';
       }
       return '';
@@ -1775,7 +1805,8 @@
 
   // ---------- Provider Settings Dialog ----------
   let checkpoints = [];
-  let mmModels = { unets: [], clips: [], vaes: [], loras: [] };
+  const emptyLists = () => ({ unets: [], clips: [], vaes: [], loras: [] });
+  const comfyLists = { 'minimax-h3': emptyLists(), 'qwen-image-2.1': emptyLists() };
   let connectionCheck = null;
 
   function cancelConnectionCheck() {
@@ -1793,29 +1824,37 @@
     populateSelect($('#cfCheckpoint'), '选择模型', selected, files);
   }
 
-  function showMiniMaxModels(settings, lists = mmModels) {
-    populateSelect($('#cfMmUnet'), '请选择模型', settings.mmUnet, lists.unets);
-    populateSelect($('#cfMmClip'), '请选择模型', settings.mmClip, lists.clips);
-    populateSelect($('#cfMmVae'), '请选择模型', settings.mmVae, lists.vaes);
-    populateSelect($('#cfMmPeClip'), '请选择模型', settings.mmPeClip, lists.clips);
-    populateSelect($('#cfMmLora'), '不使用 LoRA', settings.mmLora, lists.loras);
+  function showPresetModels(preset, selected, lists = comfyLists[preset]) {
+    const q21 = preset === 'qwen-image-2.1';
+    populateSelect($(q21 ? '#cfQ21Unet' : '#cfMmUnet'), '请选择模型', selected.unet, lists.unets);
+    populateSelect($(q21 ? '#cfQ21Clip' : '#cfMmClip'), '请选择模型', selected.clip, lists.clips);
+    populateSelect($(q21 ? '#cfQ21Vae' : '#cfMmVae'), '请选择模型', selected.vae, lists.vaes);
+    populateSelect($(q21 ? '#cfQ21PeClip' : '#cfMmPeClip'), '请选择模型', selected.peClip, lists.clips);
+    populateSelect($(q21 ? '#cfQ21Lora' : '#cfMmLora'), '不使用 LoRA', selected.lora, lists.loras);
   }
 
   function syncComfyFields() {
     const prov = $('[name=prov]:checked').value;
     const preset = prov === 'local' && localPreset;
-    const mm = preset && $('#cfComfyMode').value === 'minimax-h3';
+    const mode = $('#cfComfyMode').value;
+    const mm = preset && mode === 'minimax-h3';
+    const q21 = preset && mode === 'qwen-image-2.1';
     $('#cfComfyModeW').hidden = !preset;
-    $('#cfCheckpointW').hidden = !preset || mm;
+    $('#cfCheckpointW').hidden = !preset || mm || q21;
     $('#cfMiniMaxW').hidden = !mm;
     $('#cfMmPeClipW').hidden = !mm || !$('#cfMmPe').checked;
     $('#cfMmLoraStrW').hidden = !mm || !$('#cfMmLora').value;
+    $('#cfQwen21W').hidden = !q21;
+    $('#cfQ21PeClipW').hidden = !q21 || !$('#cfQ21Pe').checked;
+    $('#cfQ21LoraStrW').hidden = !q21 || !$('#cfQ21Lora').value;
     if (prov === 'local') {
       $('#cfHelp').textContent = !preset
         ? '使用本机已启动的引擎。'
         : mm
           ? '支持 0–16 张参考图（MiniMax H3 Image）。点击「测试连接」自动识别本机模型。'
-          : '使用一张参考图。测试连接后选择模型。';
+          : q21
+            ? '支持 0–16 张参考图（Qwen-Image 2.1 Base / Turbo）。会自动连接本机 ComfyUI。'
+            : '使用一张参考图。测试连接后选择模型。';
     }
   }
 
@@ -1836,15 +1875,28 @@
   function cfgFill(settings) {
     cancelConnectionCheck();
     const preset = settings.prov === 'local' && localPreset;
-    const comfyMode = settings.comfyMode === 'minimax-h3' ? 'minimax-h3' : 'img2img';
+    const comfyMode = ['minimax-h3', 'qwen-image-2.1'].includes(settings.comfyMode) ? settings.comfyMode : 'img2img';
     $('#cfComfyMode').value = comfyMode;
     showCheckpoints(settings.checkpoint, checkpoints);
-    showMiniMaxModels(settings, mmModels);
+    showPresetModels('minimax-h3', {
+      unet: settings.mmUnet, clip: settings.mmClip, vae: settings.mmVae, peClip: settings.mmPeClip, lora: settings.mmLora,
+    });
     $('#cfMmMp').value = ['4', '8', '16'].includes(String(settings.mmMp)) ? String(settings.mmMp) : '4';
     $('#cfMmPe').checked = !!settings.mmPe;
     $('#cfMmSteps').value = String(settings.mmSteps || '6');
     $('#cfMmLoraStr').value = String(settings.mmLoraStr || '1');
     $('#cfMmAutoTags').checked = settings.mmAutoTags !== false;
+
+    showPresetModels('qwen-image-2.1', {
+      unet: settings.q21Unet, clip: settings.q21Clip, vae: settings.q21Vae, peClip: settings.q21PeClip, lora: settings.q21Lora,
+    });
+    $('#cfQ21Res').value = ['1024', '1536', '2048'].includes(String(settings.q21Res)) ? String(settings.q21Res) : '1024';
+    $('#cfQ21Turbo').value = ['auto', 'on', 'off'].includes(settings.q21Turbo) ? settings.q21Turbo : 'auto';
+    $('#cfQ21Steps').value = String(settings.q21Steps || '25');
+    $('#cfQ21Cfg').value = String(settings.q21Cfg ?? '1');
+    $('#cfQ21LoraStr').value = String(settings.q21LoraStr || '1');
+    $('#cfQ21Cache').checked = settings.q21Cache !== false;
+    $('#cfQ21Pe').checked = !!settings.q21Pe;
     $('#cfg').classList.toggle('local-engine', settings.prov === 'local');
     $$('[name=prov]').forEach(r => { r.checked = r.value === settings.prov; });
     const P = PROV[settings.prov];
@@ -1906,7 +1958,8 @@
       proxy: $('#cfProxy').checked,
     };
     if (prov === 'local' && localPreset) {
-      settings.comfyMode = $('#cfComfyMode').value === 'minimax-h3' ? 'minimax-h3' : 'img2img';
+      const mode = $('#cfComfyMode').value;
+      settings.comfyMode = ['minimax-h3', 'qwen-image-2.1'].includes(mode) ? mode : 'img2img';
       settings.checkpoint = $('#cfCheckpoint').value;
       settings.mmUnet = $('#cfMmUnet').value;
       settings.mmClip = $('#cfMmClip').value;
@@ -1918,6 +1971,18 @@
       settings.mmLora = $('#cfMmLora').value;
       settings.mmLoraStr = String(Number.isFinite(Number($('#cfMmLoraStr').value)) ? Number($('#cfMmLoraStr').value) : 1);
       settings.mmAutoTags = $('#cfMmAutoTags').checked;
+      settings.q21Unet = $('#cfQ21Unet').value;
+      settings.q21Clip = $('#cfQ21Clip').value;
+      settings.q21Vae = $('#cfQ21Vae').value;
+      settings.q21Res = $('#cfQ21Res').value || '1024';
+      settings.q21Turbo = $('#cfQ21Turbo').value || 'auto';
+      settings.q21Steps = String(Math.min(100, Math.max(1, Math.round(Number($('#cfQ21Steps').value) || 25))));
+      settings.q21Cfg = String(Number.isFinite(Number($('#cfQ21Cfg').value)) ? Number($('#cfQ21Cfg').value) : 1);
+      settings.q21Lora = $('#cfQ21Lora').value;
+      settings.q21LoraStr = String(Number.isFinite(Number($('#cfQ21LoraStr').value)) ? Number($('#cfQ21LoraStr').value) : 1);
+      settings.q21Cache = $('#cfQ21Cache').checked;
+      settings.q21Pe = $('#cfQ21Pe').checked;
+      settings.q21PeClip = $('#cfQ21PeClip').value;
     }
     return settings;
   }
@@ -1951,8 +2016,9 @@
     setKeyMasked(true);
     cfgFill(cfg);
     openDialog($('#cfg'), $('[name=prov]:checked'));
-    if (isMiniMaxMode(cfg) && !mmModels.unets.length) {
-      loadMiniMaxStatus({ autoApplyCfg: true });
+    const preset = activeComfyPreset(cfg);
+    if (preset && !comfyLists[preset].unets.length) {
+      loadComfyPresetStatus(preset, { autoApplyCfg: true });
     }
   }
   const cfgClose = () => {
@@ -1973,18 +2039,20 @@
       if (draft.prov === cfg.prov) cfgFill(cfg);
       else cfgFill({ ...draft, base: '', key: '', model: '', proxy: draft.prov === 'seedream' });
       if (draft.prov === 'seedream') msg('火山方舟接口不允许浏览器跨域，已开启本站代理');
-      if (isMiniMaxMode(cfgRead()) && !mmModels.unets.length) loadMiniMaxStatus();
+      const preset = activeComfyPreset(cfgRead());
+      if (preset && !comfyLists[preset].unets.length) loadComfyPresetStatus(preset);
     };
   });
   $('#cfProto').onchange = relayFields;
   $('#cfComfyMode').onchange = () => {
     syncComfyFields();
-    if ($('[name=prov]:checked').value === 'local' && localPreset && $('#cfComfyMode').value === 'minimax-h3' && !mmModels.unets.length) {
-      loadMiniMaxStatus();
-    }
+    const preset = activeComfyPreset(cfgRead());
+    if (preset && !comfyLists[preset].unets.length) loadComfyPresetStatus(preset);
   };
   $('#cfMmPe').onchange = syncComfyFields;
   $('#cfMmLora').onchange = syncComfyFields;
+  $('#cfQ21Pe').onchange = syncComfyFields;
+  $('#cfQ21Lora').onchange = syncComfyFields;
   for (const input of [$('#cfBase'), $('#cfModel'), $('#cfProto')]) {
     input.addEventListener('input', () => {
       $$('#cfPresets .on').forEach(el => el.classList.remove('on'));
@@ -2060,7 +2128,15 @@
     $('#cfMsg').textContent = '';
   });
 
-  async function loadMiniMaxStatus({ silent = false, autoApplyCfg = false } = {}) {
+  async function loadComfyPresetStatus(preset, { silent = false, autoApplyCfg = false } = {}) {
+    const q21 = preset === 'qwen-image-2.1';
+    const keys = q21
+      ? { unet: 'q21Unet', clip: 'q21Clip', vae: 'q21Vae', peClip: 'q21PeClip', lora: 'q21Lora' }
+      : { unet: 'mmUnet', clip: 'mmClip', vae: 'mmVae', peClip: 'mmPeClip', lora: 'mmLora' };
+    const fields = q21
+      ? { unet: '#cfQ21Unet', clip: '#cfQ21Clip', vae: '#cfQ21Vae', peClip: '#cfQ21PeClip', lora: '#cfQ21Lora' }
+      : { unet: '#cfMmUnet', clip: '#cfMmClip', vae: '#cfMmVae', peClip: '#cfMmPeClip', lora: '#cfMmLora' };
+    const label = q21 ? 'Qwen-Image 2.1' : 'MiniMax H3';
     let check = null;
     if (!silent) {
       cancelConnectionCheck();
@@ -2069,7 +2145,7 @@
       msg('正在连接…');
     }
     try {
-      const reply = await fetch('/api/local/status?preset=minimax-h3', {
+      const reply = await fetch(`/api/local/status?preset=${encodeURIComponent(preset)}`, {
         headers: { 'x-posewear-local': '1' },
         ...(check ? { signal: check.signal } : {}),
       });
@@ -2081,41 +2157,46 @@
       }
       const status = await reply.json();
       if (check?.signal.aborted) return;
-      mmModels = {
+      const lists = {
         unets: status.unets || [],
         clips: status.clips || [],
         vaes: status.vaes || [],
         loras: status.loras || [],
       };
+      comfyLists[preset] = lists;
       const d = status.defaults || {};
       if (autoApplyCfg && status.supported) {
-        if (!cfg.mmUnet && d.unet) cfg.mmUnet = d.unet;
-        if (!cfg.mmClip && d.clip) cfg.mmClip = d.clip;
-        if (!cfg.mmVae && d.vae) cfg.mmVae = d.vae;
-        if (!cfg.mmPeClip && d.peClip) cfg.mmPeClip = d.peClip;
+        if (!cfg[keys.unet] && d.unet) cfg[keys.unet] = d.unet;
+        if (!cfg[keys.clip] && d.clip) cfg[keys.clip] = d.clip;
+        if (!cfg[keys.vae] && d.vae) cfg[keys.vae] = d.vae;
+        if (!cfg[keys.peClip] && d.peClip) cfg[keys.peClip] = d.peClip;
         render();
       }
-      if (!$('#cfg').hidden && isMiniMaxMode(cfgRead())) {
-        showMiniMaxModels({
-          mmUnet: $('#cfMmUnet').value || (autoApplyCfg ? cfg.mmUnet : '') || d.unet || '',
-          mmClip: $('#cfMmClip').value || (autoApplyCfg ? cfg.mmClip : '') || d.clip || '',
-          mmVae: $('#cfMmVae').value || (autoApplyCfg ? cfg.mmVae : '') || d.vae || '',
-          mmPeClip: $('#cfMmPeClip').value || (autoApplyCfg ? cfg.mmPeClip : '') || d.peClip || '',
-          mmLora: $('#cfMmLora').value || (autoApplyCfg ? cfg.mmLora : '') || '',
-        }, mmModels);
+      if (!$('#cfg').hidden && activeComfyPreset(cfgRead()) === preset) {
+        showPresetModels(preset, {
+          unet: $(fields.unet).value || (autoApplyCfg ? cfg[keys.unet] : '') || d.unet || '',
+          clip: $(fields.clip).value || (autoApplyCfg ? cfg[keys.clip] : '') || d.clip || '',
+          vae: $(fields.vae).value || (autoApplyCfg ? cfg[keys.vae] : '') || d.vae || '',
+          peClip: $(fields.peClip).value || (autoApplyCfg ? cfg[keys.peClip] : '') || d.peClip || '',
+          lora: $(fields.lora).value || (autoApplyCfg ? cfg[keys.lora] : '') || '',
+        }, lists);
         syncComfyFields();
         if (!status.supported) {
-          msg('ComfyUI 未找到 MiniMaxH3ImageConditioning 节点，请先将 ComfyUI 更新至 v0.45.0 及以上。', 1);
+          msg(q21
+            ? 'ComfyUI 未找到 TextEncodeQwenImage21 节点，请先更新 ComfyUI 至支持 Qwen-Image 2.1 的版本。'
+            : 'ComfyUI 未找到 MiniMaxH3ImageConditioning 节点，请先将 ComfyUI 更新至 v0.45.0 及以上。', 1);
           return;
         }
-        if (!mmModels.unets.length || !mmModels.clips.length || !mmModels.vaes.length) {
-          msg('ComfyUI 已连接，但未检测到可用的 MiniMax H3 模型文件', 1);
+        if (!lists.unets.length || !lists.clips.length || !lists.vaes.length) {
+          msg(q21
+            ? 'ComfyUI 已连接，但未检测到可用的 Qwen-Image 2.1 模型文件'
+            : 'ComfyUI 已连接，但未检测到可用的 MiniMax H3 模型文件', 1);
           return;
         }
         if (!silent || !$('#cfMsg').textContent) {
           msg(status.peSupported
-            ? 'MiniMax H3 已连接（Prompt Enhancer 可用）'
-            : 'MiniMax H3 已连接（未检测到 TextGenerateV2，Prompt Enhancer 不可用）');
+            ? `${label} 已连接（Prompt Enhancer 可用）`
+            : `${label} 已连接（未检测到 TextGenerateV2，Prompt Enhancer 不可用）`);
         }
       }
     } catch (error) {
@@ -2128,8 +2209,9 @@
   $('#cfTest').onclick = async () => {
     const settings = cfgRead();
     cancelConnectionCheck();
-    if (isMiniMaxMode(settings)) {
-      await loadMiniMaxStatus();
+    const comfyPreset = activeComfyPreset(settings);
+    if (comfyPreset) {
+      await loadComfyPresetStatus(comfyPreset);
       return;
     }
     if (settings.prov !== 'local') {
@@ -2459,7 +2541,7 @@
                 stage('正在查询生图任务…');
               },
               model: modelOf(settings),
-              checkpoint: localPreset && !isMiniMaxMode(settings) ? settings.checkpoint : null,
+              checkpoint: localPreset && !activeComfyPreset(settings) ? settings.checkpoint : null,
               comfy: isMiniMaxMode(settings)
                 ? {
                     mode: 'minimax-h3',
@@ -2474,7 +2556,23 @@
                     loraStrength: settings.mmLoraStr,
                     autoPictureTags: settings.mmAutoTags !== false,
                   }
-                : null,
+                : isQwen21Mode(settings)
+                  ? {
+                      mode: 'qwen-image-2.1',
+                      unet: settings.q21Unet,
+                      clip: settings.q21Clip,
+                      vae: settings.q21Vae,
+                      resolution: settings.q21Res,
+                      turboMode: settings.q21Turbo || 'auto',
+                      steps: settings.q21Steps,
+                      cfg: settings.q21Cfg,
+                      lora: settings.q21Lora,
+                      loraStrength: settings.q21LoraStr,
+                      useCache: settings.q21Cache !== false,
+                      enablePe: !!settings.q21Pe,
+                      peClip: settings.q21PeClip,
+                    }
+                  : null,
             });
             request.signal.throwIfAborted();
           } catch (error) {
@@ -2711,8 +2809,8 @@
       const parsed = JSON.parse(await e.target.files[0].text());
       const incoming = parsed.cfg || parsed;
       if (!Object.hasOwn(PROV, incoming.prov) ||
-          ['base', 'key', 'model', 'checkpoint', 'comfyMode', 'mmUnet', 'mmClip', 'mmVae', 'mmMp', 'mmPeClip', 'mmSteps', 'mmLora', 'mmLoraStr'].some(k => incoming[k] != null && typeof incoming[k] !== 'string') ||
-          ['mmPe', 'mmAutoTags'].some(k => incoming[k] != null && typeof incoming[k] !== 'boolean')) {
+          ['base', 'key', 'model', 'checkpoint', 'comfyMode', 'mmUnet', 'mmClip', 'mmVae', 'mmMp', 'mmPeClip', 'mmSteps', 'mmLora', 'mmLoraStr', 'q21Unet', 'q21Clip', 'q21Vae', 'q21Res', 'q21Turbo', 'q21Steps', 'q21Cfg', 'q21Lora', 'q21LoraStr', 'q21PeClip'].some(k => incoming[k] != null && typeof incoming[k] !== 'string') ||
+          ['mmPe', 'mmAutoTags', 'q21Cache', 'q21Pe'].some(k => incoming[k] != null && typeof incoming[k] !== 'boolean')) {
         throw Error();
       }
       cfgFill({ ...defaultConfig, ...incoming, key: incoming.key || '' });
@@ -3294,7 +3392,8 @@
   };
 
   restoreTasks().catch(() => toast('无法读取生成记录，请检查浏览器存储权限'));
-  if (isMiniMaxMode(cfg)) loadMiniMaxStatus({ silent: true, autoApplyCfg: true }).catch(() => {});
+  const startupPreset = activeComfyPreset(cfg);
+  if (startupPreset) loadComfyPresetStatus(startupPreset, { silent: true, autoApplyCfg: true }).catch(() => {});
   if (document.body.classList.contains('studio')) WB.show();
   if (location.hash === '#studio') {
     const resetScroll = () => scrollTo(0, 0);

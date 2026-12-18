@@ -28,9 +28,16 @@
 
 > Hướng dẫn nhanh tiếng Việt: Chạy `npm run start:minimax`, mở Studio → Cài đặt → chọn **ComfyUI** → **MiniMax H3 Image**, bấm **Kiểm tra kết nối** để tự nhận diện model (`UNET`, `CLIP minimax`, `VAE`, `LoRA` và `PE` nếu có) trên ComfyUI ≥ v0.45.0, chọn mức phân giải `4 MP` / `8 MP` / `16 MP` và lưu lại. PoseWear sẽ tự dựng workflow động cho 0–16 ảnh tham chiếu và tự chuyển `Image N` / `Ảnh N` sang thẻ `<Picture N>`.
 
+### Qwen-Image 2.1 原生模式（Base / UC / Turbo）
+
+PoseWear 同样内置了 **Qwen-Image 2.1（0–16 张参考图 / 纯文生图）** 原生工作流支持：
+
+1. 在设置中将 ComfyUI 模式切换为 **Qwen-Image 2.1**（或直接运行 `npm run start:qwen21`），会自动读取本机 `UNET`、`CLIP (qwen_image)`、`VAE` 与 `LoRA`。
+2. 支持 **Turbo 8 步官方 sigmas（`ManualSigmas` + `SamplerCustomAdvanced`）** 与 **标准 KSampler（25 steps）** 自动切换、`QwenImage21Cache` KV 缓存加速、以及 `1024` / `1536` / `2048` 原生 2K 分辨率。
+
 ### 附带与自定义多参考图工作流
 
-仓库在 `docs/comfyui/` 下提供了四份可直接修改模型文件名后使用的 API 模板：
+仓库在 `docs/comfyui/` 下提供了五份可直接修改模型文件名后使用的 API 模板：
 
 | 模板文件 | 参考图数量 | 适用场景 |
 | --- | --- | --- |
@@ -38,6 +45,7 @@
 | [`depth-controlnet-api.json`](comfyui/depth-controlnet-api.json) | 1 张 | 搭配衣姿**深度姿势库**使用 ControlNet Depth 控图，核显或中小显存也更稳。 |
 | [`multi-ref-qwen-edit-api.json`](comfyui/multi-ref-qwen-edit-api.json) | 3 张 | 人物 + 服装 + 姿势三图联动，基于 ComfyUI 原生 `TextEncodeQwenImageEditPlus`（Qwen-Image-Edit 2509 / 2511）。 |
 | [`minimax-h3-image-api.json`](comfyui/minimax-h3-image-api.json) | 3 张 | MiniMax H3 Image 静态 3 图 API 模板（6 steps, CFG 1.0, `euler` + `simple`）。 |
+| [`qwen-image-2.1-api.json`](comfyui/qwen-image-2.1-api.json) | 3 张 | Qwen-Image 2.1 静态 3 图 API 模板（`TextEncodeQwenImage21` + `QwenImage21Cache`）。 |
 
 若要使用上述模板或自己的多图工作流，请替换模板中的模型文件名（或按下表在 ComfyUI 中设置节点标题并导出 API JSON），再重新启动 PoseWear：
 

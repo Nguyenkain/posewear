@@ -19,6 +19,7 @@ const offlineSuites = [
   'pose-pair-regressions.js',
   'pose-picker-regressions.js',
   'provider-connection-regressions.js',
+  'qwen-image-21-regressions.mjs',
   'relay-regressions.js',
   'reference-regressions.js',
   'theme-regressions.js',

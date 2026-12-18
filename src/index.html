@@ -727,6 +727,7 @@
           <select id="cfComfyMode">
             <option value="img2img">SD Checkpoint（单图 img2img）</option>
             <option value="minimax-h3">MiniMax H3 Image（本地多图 / 文生图）</option>
+            <option value="qwen-image-2.1">Qwen-Image 2.1（本地多图 / 文生图）</option>
           </select>
         </label>
         <label class="fld" id="cfCheckpointW" hidden>本机模型<select id="cfCheckpoint"></select></label>
@@ -750,6 +751,37 @@
               <label class="fld">LoRA（可选）<select id="cfMmLora"></select></label>
               <label class="fld" id="cfMmLoraStrW" hidden>LoRA 强度<input id="cfMmLoraStr" type="number" min="0" max="2" step="0.05" value="1"></label>
               <label class="tg mm-tg"><input type="checkbox" id="cfMmAutoTags" checked><span>自动将参考图编号转为 &lt;Picture N&gt;</span></label>
+            </div>
+          </details>
+        </div>
+        <div id="cfQwen21W" class="mm-box" hidden>
+          <label class="fld">Diffusion 模型（UNET）<select id="cfQ21Unet"></select></label>
+          <label class="fld">文本编码器（CLIP · qwen_image）<select id="cfQ21Clip"></select></label>
+          <label class="fld">VAE<select id="cfQ21Vae"></select></label>
+          <label class="fld">目标分辨率
+            <select id="cfQ21Res">
+              <option value="1024">1024（1 MP · 标准）</option>
+              <option value="1536">1536（2.2 MP · 高清）</option>
+              <option value="2048">2048（4 MP · 原生 2K）</option>
+            </select>
+          </label>
+          <label class="fld">采样模式
+            <select id="cfQ21Turbo">
+              <option value="auto">自动（Turbo 8步 / 标准 25步）</option>
+              <option value="on">Turbo 8 步（官方 sigmas）</option>
+              <option value="off">标准 KSampler（自定义步数）</option>
+            </select>
+          </label>
+          <details class="fine mm-adv" id="cfQ21Adv">
+            <summary>Qwen-Image 2.1 高级参数</summary>
+            <div class="mm-adv-b">
+              <label class="fld">采样步数（Steps）<input id="cfQ21Steps" type="number" min="1" max="100" step="1" value="25"></label>
+              <label class="fld">引导系数（CFG）<input id="cfQ21Cfg" type="number" min="0" max="20" step="0.5" value="1"></label>
+              <label class="fld">LoRA（可选）<select id="cfQ21Lora"></select></label>
+              <label class="fld" id="cfQ21LoraStrW" hidden>LoRA 强度<input id="cfQ21LoraStr" type="number" min="0" max="2" step="0.05" value="1"></label>
+              <label class="tg mm-tg"><input type="checkbox" id="cfQ21Cache" checked><span>启用 KV 缓存加速（QwenImage21Cache）</span></label>
+              <label class="tg mm-tg"><input type="checkbox" id="cfQ21Pe"><span>启用 Prompt Enhancer（Qwen 润色）</span></label>
+              <label class="fld" id="cfQ21PeClipW" hidden>PE 文本模型<select id="cfQ21PeClip"></select></label>
             </div>
           </details>
         </div>
@@ -890,6 +922,37 @@
             <div class="tray-act">
               <button id="trayCopyZh" class="sm">复制中文描述</button>
               <button id="trayCopyEn" class="sm">复制英文提示词</button>
+            </div>
+          </details>
+        </div>
+        <div id="cfQwen21W" class="mm-box" hidden>
+          <label class="fld">Diffusion 模型（UNET）<select id="cfQ21Unet"></select></label>
+          <label class="fld">文本编码器（CLIP · qwen_image）<select id="cfQ21Clip"></select></label>
+          <label class="fld">VAE<select id="cfQ21Vae"></select></label>
+          <label class="fld">目标分辨率
+            <select id="cfQ21Res">
+              <option value="1024">1024（1 MP · 标准）</option>
+              <option value="1536">1536（2.2 MP · 高清）</option>
+              <option value="2048">2048（4 MP · 原生 2K）</option>
+            </select>
+          </label>
+          <label class="fld">采样模式
+            <select id="cfQ21Turbo">
+              <option value="auto">自动（Turbo 8步 / 标准 25步）</option>
+              <option value="on">Turbo 8 步（官方 sigmas）</option>
+              <option value="off">标准 KSampler（自定义步数）</option>
+            </select>
+          </label>
+          <details class="fine mm-adv" id="cfQ21Adv">
+            <summary>Qwen-Image 2.1 高级参数</summary>
+            <div class="mm-adv-b">
+              <label class="fld">采样步数（Steps）<input id="cfQ21Steps" type="number" min="1" max="100" step="1" value="25"></label>
+              <label class="fld">引导系数（CFG）<input id="cfQ21Cfg" type="number" min="0" max="20" step="0.5" value="1"></label>
+              <label class="fld">LoRA（可选）<select id="cfQ21Lora"></select></label>
+              <label class="fld" id="cfQ21LoraStrW" hidden>LoRA 强度<input id="cfQ21LoraStr" type="number" min="0" max="2" step="0.05" value="1"></label>
+              <label class="tg mm-tg"><input type="checkbox" id="cfQ21Cache" checked><span>启用 KV 缓存加速（QwenImage21Cache）</span></label>
+              <label class="tg mm-tg"><input type="checkbox" id="cfQ21Pe"><span>启用 Prompt Enhancer（Qwen 润色）</span></label>
+              <label class="fld" id="cfQ21PeClipW" hidden>PE 文本模型<select id="cfQ21PeClip"></select></label>
             </div>
           </details>
         </div>

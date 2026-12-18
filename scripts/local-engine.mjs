@@ -7,6 +7,10 @@ import {
   normalizeMiniMaxPrompt,
   pickDefaultMiniMaxModels,
 } from './minimax-h3.mjs';
+import {
+  buildQwenImage21Workflow,
+  pickDefaultQwen21Models,
+} from './qwen-image-21.mjs';
 
 const DEFAULT_STATUS_TIMEOUT_MS = 30000;
 const DEFAULT_GENERATE_TIMEOUT_MS = 600000;
@@ -31,7 +35,9 @@ export function localEngine(env) {
   }
   const preset = name === 'comfyui' && !env.POSEWEAR_COMFY_WORKFLOW;
   const workflow = preset ? new URL('../docs/comfyui/img2img-api.json',import.meta.url) : env.POSEWEAR_COMFY_WORKFLOW;
-  const comfyPreset = preset ? (env.POSEWEAR_COMFY_PRESET === 'minimax-h3' ? 'minimax-h3' : 'img2img') : null;
+  const comfyPreset = preset
+    ? (['minimax-h3', 'qwen-image-2.1'].includes(env.POSEWEAR_COMFY_PRESET) ? env.POSEWEAR_COMFY_PRESET : 'img2img')
+    : null;
   const timeoutMs = parseTimeoutMs(env.POSEWEAR_LOCAL_TIMEOUT_MS);
   return { name, origin: origin.origin, workflow, preset, comfyPreset, timeoutMs };
 }
@@ -189,33 +195,41 @@ async function comfyMiniMaxImage(engine, form, signal) {
   return executeComfyGraph(engine, graph, outputNodeId, id, signal);
 }
 
-function validateMiniMaxForm(form) {
+async function fetchComfyModelLists(engine, signal) {
+  const [unetInfo, clipInfo, vaeInfo, loraInfo, textGenInfo] = await Promise.all([
+    fetchOptionalObjectInfo(engine, 'UNETLoader', signal),
+    fetchOptionalObjectInfo(engine, 'CLIPLoader', signal),
+    fetchOptionalObjectInfo(engine, 'VAELoader', signal),
+    fetchOptionalObjectInfo(engine, 'LoraLoaderModelOnly', signal),
+    fetchOptionalObjectInfo(engine, 'TextGenerateV2', signal),
+  ]);
+  return {
+    unets: extractChoiceList(unetInfo, 'UNETLoader', 'unet_name'),
+    clips: extractChoiceList(clipInfo, 'CLIPLoader', 'clip_name'),
+    vaes: extractChoiceList(vaeInfo, 'VAELoader', 'vae_name'),
+    loras: extractChoiceList(loraInfo, 'LoraLoaderModelOnly', 'lora_name'),
+    peSupported: Boolean(textGenInfo?.TextGenerateV2),
+  };
+}
+
+function validateRequiredModels(form, label) {
   const required = [
-    ['unet', 'Select a MiniMax H3 UNET diffusion model.'],
-    ['clip', 'Select a MiniMax H3 CLIP text encoder.'],
-    ['vae', 'Select a MiniMax H3 VAE model.'],
+    ['unet', `Select a ${label} UNET diffusion model.`],
+    ['clip', `Select a ${label} CLIP text encoder.`],
+    ['vae', `Select a ${label} VAE model.`],
   ];
   for (const [key, message] of required) {
     const val = form.get(key);
     if (typeof val !== 'string' || !val.trim()) return message;
   }
-  const enablePe = form.get('enablePe') === '1';
-  if (enablePe) {
+  if (form.get('enablePe') === '1') {
     const peClip = form.get('peClip');
     if (typeof peClip !== 'string' || !peClip.trim()) {
       return 'Select a Prompt Enhancer (PE) text encoder.';
     }
   }
   if (form.getAll('image[]').length > 16) {
-    return 'MiniMax H3 Image supports up to 16 reference images.';
-  }
-  if (form.has('steps')) {
-    const steps = Number(form.get('steps'));
-    if (!Number.isInteger(steps) || steps < 1 || steps > 50) return 'Steps must be an integer between 1 and 50.';
-  }
-  if (form.has('megapixels')) {
-    const mp = Number(form.get('megapixels'));
-    if (!Number.isFinite(mp) || mp < 4 || mp > 20) return 'Megapixels must be between 4 and 20.';
+    return `${label} supports up to 16 reference images.`;
   }
   if (form.has('ratio')) {
     const ratio = form.get('ratio');
@@ -228,6 +242,67 @@ function validateMiniMaxForm(form) {
     if (!Number.isFinite(strength) || strength < -5 || strength > 5) return 'Invalid LoRA strength.';
   }
   return null;
+}
+
+function validateMiniMaxForm(form) {
+  const baseErr = validateRequiredModels(form, 'MiniMax H3 Image');
+  if (baseErr) return baseErr;
+  if (form.has('steps')) {
+    const steps = Number(form.get('steps'));
+    if (!Number.isInteger(steps) || steps < 1 || steps > 50) return 'Steps must be an integer between 1 and 50.';
+  }
+  if (form.has('megapixels')) {
+    const mp = Number(form.get('megapixels'));
+    if (!Number.isFinite(mp) || mp < 4 || mp > 20) return 'Megapixels must be between 4 and 20.';
+  }
+  return null;
+}
+
+function validateQwen21Form(form) {
+  const baseErr = validateRequiredModels(form, 'Qwen-Image 2.1');
+  if (baseErr) return baseErr;
+  if (form.has('steps')) {
+    const steps = Number(form.get('steps'));
+    if (!Number.isInteger(steps) || steps < 1 || steps > 100) return 'Steps must be an integer between 1 and 100.';
+  }
+  if (form.has('cfg')) {
+    const cfg = Number(form.get('cfg'));
+    if (!Number.isFinite(cfg) || cfg < 0 || cfg > 20) return 'CFG must be between 0 and 20.';
+  }
+  if (form.has('resolution')) {
+    const res = Number(form.get('resolution'));
+    if (!Number.isInteger(res) || res < 0 || res > 4096) return 'Resolution must be an integer between 0 and 4096.';
+  }
+  if (form.has('turboMode') && !['auto', 'on', 'off'].includes(form.get('turboMode'))) {
+    return 'Invalid turbo mode.';
+  }
+  return null;
+}
+
+async function comfyQwen21Image(engine, form, signal) {
+  const id = randomUUID();
+  const refs = form.getAll('image[]');
+  const imageNames = await uploadComfyImages(engine, refs, id, signal);
+  const { graph, outputNodeId } = buildQwenImage21Workflow({
+    unet: String(form.get('unet')).trim(),
+    clip: String(form.get('clip')).trim(),
+    vae: String(form.get('vae')).trim(),
+    prompt: String(form.get('prompt')),
+    negativePrompt: String(form.get('negativePrompt') || ''),
+    ratio: String(form.get('ratio') || 'auto'),
+    resolution: form.has('resolution') ? Number(form.get('resolution')) : 1024,
+    imageNames,
+    seed: randomInt(0, 2 ** 32),
+    steps: form.has('steps') ? Number(form.get('steps')) : 25,
+    cfg: form.has('cfg') ? Number(form.get('cfg')) : 1.0,
+    turboMode: String(form.get('turboMode') || 'auto'),
+    useCache: form.get('useCache') !== '0',
+    enablePe: form.get('enablePe') === '1',
+    peClip: String(form.get('peClip') || '').trim(),
+    lora: String(form.get('lora') || '').trim(),
+    loraStrength: form.has('loraStrength') ? Number(form.get('loraStrength')) : 1.0,
+  });
+  return executeComfyGraph(engine, graph, outputNodeId, id, signal);
 }
 
 export async function localRequest(engine,request) {
@@ -244,29 +319,33 @@ export async function localRequest(engine,request) {
       const status=await (await upstream(engine,path,signal)).json();
       if (engine.name==='comfyui'? !status.system : !Array.isArray(status.data)) throw Error('Unexpected local engine response.');
       const result = {engine:engine.name};
-      if (engine.preset && url.searchParams.get('preset') === 'minimax-h3') {
-        const [condInfo, unetInfo, clipInfo, vaeInfo, loraInfo, textGenInfo] = await Promise.all([
+      const requestedPreset = url.searchParams.get('preset');
+      if (engine.preset && requestedPreset === 'minimax-h3') {
+        const [condInfo, lists] = await Promise.all([
           fetchOptionalObjectInfo(engine, 'MiniMaxH3ImageConditioning', signal),
-          fetchOptionalObjectInfo(engine, 'UNETLoader', signal),
-          fetchOptionalObjectInfo(engine, 'CLIPLoader', signal),
-          fetchOptionalObjectInfo(engine, 'VAELoader', signal),
-          fetchOptionalObjectInfo(engine, 'LoraLoaderModelOnly', signal),
-          fetchOptionalObjectInfo(engine, 'TextGenerateV2', signal),
+          fetchComfyModelLists(engine, signal),
         ]);
-        const unets = extractChoiceList(unetInfo, 'UNETLoader', 'unet_name');
-        const clips = extractChoiceList(clipInfo, 'CLIPLoader', 'clip_name');
-        const vaes = extractChoiceList(vaeInfo, 'VAELoader', 'vae_name');
-        const loras = extractChoiceList(loraInfo, 'LoraLoaderModelOnly', 'lora_name');
         return Response.json({
           engine: engine.name,
           preset: 'minimax-h3',
           supported: Boolean(condInfo?.MiniMaxH3ImageConditioning),
-          peSupported: Boolean(textGenInfo?.TextGenerateV2),
-          unets,
-          clips,
-          vaes,
-          loras,
-          defaults: pickDefaultMiniMaxModels({ unets, clips, vaes }),
+          ...lists,
+          defaults: pickDefaultMiniMaxModels(lists),
+        }, { headers: { 'cache-control': 'no-store' } });
+      }
+      if (engine.preset && requestedPreset === 'qwen-image-2.1') {
+        const [encodeInfo, cacheInfo, lists] = await Promise.all([
+          fetchOptionalObjectInfo(engine, 'TextEncodeQwenImage21', signal),
+          fetchOptionalObjectInfo(engine, 'QwenImage21Cache', signal),
+          fetchComfyModelLists(engine, signal),
+        ]);
+        return Response.json({
+          engine: engine.name,
+          preset: 'qwen-image-2.1',
+          supported: Boolean(encodeInfo?.TextEncodeQwenImage21),
+          cacheSupported: Boolean(cacheInfo?.QwenImage21Cache),
+          ...lists,
+          defaults: pickDefaultQwen21Models(lists),
         }, { headers: { 'cache-control': 'no-store' } });
       }
       if (engine.preset) {
@@ -282,10 +361,15 @@ export async function localRequest(engine,request) {
     if (url.pathname!=='/api/local/generate' || request.method!=='POST') return new Response(null,{status:404});
     const form=await request.formData();
     if(!form.get('prompt') || form.getAll('image[]').some(i=>typeof i==='string')) return new Response('Invalid image request',{status:400});
-    const isMiniMax = engine.name === 'comfyui' && engine.preset && form.get('comfyPreset') === 'minimax-h3';
+    const comfyPreset = engine.name === 'comfyui' && engine.preset ? form.get('comfyPreset') : null;
+    const isMiniMax = comfyPreset === 'minimax-h3';
+    const isQwen21 = comfyPreset === 'qwen-image-2.1';
     if (engine.preset) {
       if (isMiniMax) {
         const validationError = validateMiniMaxForm(form);
+        if (validationError) return new Response(validationError, { status: 400 });
+      } else if (isQwen21) {
+        const validationError = validateQwen21Form(form);
         if (validationError) return new Response(validationError, { status: 400 });
       } else {
         const checkpoint = form.get('checkpoint');
@@ -295,7 +379,11 @@ export async function localRequest(engine,request) {
       }
     }
     let image;
-    if(engine.name==='comfyui') image = isMiniMax ? await comfyMiniMaxImage(engine, form, signal) : await comfyImage(engine,form,signal);
+    if(engine.name==='comfyui') {
+      image = isMiniMax ? await comfyMiniMaxImage(engine, form, signal)
+        : isQwen21 ? await comfyQwen21Image(engine, form, signal)
+        : await comfyImage(engine,form,signal);
+    }
     else {
       const imgs=form.getAll('image[]');
       const result=imgs.length ? await upstream(engine,'/v1/images/edits',signal,{method:'POST',body:form}) :

@@ -245,6 +245,23 @@ self.PoseWearImageProviders = (() => {
         form.set('loraStrength', String(comfy.loraStrength ?? '1'));
       }
       form.set('autoPictureTags', comfy.autoPictureTags === false ? '0' : '1');
+    } else if (comfy?.mode === 'qwen-image-2.1') {
+      form.set('comfyPreset', 'qwen-image-2.1');
+      form.set('unet', comfy.unet || '');
+      form.set('clip', comfy.clip || '');
+      form.set('vae', comfy.vae || '');
+      form.set('resolution', String(comfy.resolution || '1024'));
+      form.set('ratio', ratio || 'auto');
+      form.set('turboMode', comfy.turboMode || 'auto');
+      form.set('steps', String(comfy.steps || '25'));
+      form.set('cfg', String(comfy.cfg ?? '1'));
+      form.set('useCache', comfy.useCache === false ? '0' : '1');
+      form.set('enablePe', comfy.enablePe ? '1' : '0');
+      if (comfy.enablePe && comfy.peClip) form.set('peClip', comfy.peClip);
+      if (comfy.lora) {
+        form.set('lora', comfy.lora);
+        form.set('loraStrength', String(comfy.loraStrength ?? '1'));
+      }
     } else {
       if (checkpoint) form.set('checkpoint', checkpoint);
       if (ratio !== 'auto') {
