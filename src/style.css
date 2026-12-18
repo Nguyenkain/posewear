@@ -7008,10 +7008,50 @@ html:lang(tr) .st-r .hl:empty::before {
   text-underline-offset: 3px;
 }
 
-#cfg.local-engine .cfg-b :is(.fld:not(#cfCheckpointW), .tg, .note),
+#cfg.local-engine .cfg-b > :is(.fld:not(#cfComfyModeW, #cfCheckpointW), .tg, .note),
 #cfg.local-engine .cfg-b .grp:not(:first-child),
 #cfg.local-engine #cfClr {
   display: none;
+}
+
+.mm-box {
+  display: grid;
+  gap: 12px;
+}
+
+.mm-tg {
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--sf);
+  border-radius: 12px;
+}
+
+.mm-tg input {
+  margin-top: 0;
+  flex-shrink: 0;
+}
+
+.mm-adv {
+  background: var(--sf);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.mm-adv summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--tx);
+}
+
+.mm-adv-b {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.mm-adv-b .fld :is(input, select),
+.mm-adv-b .mm-tg {
+  background: var(--bg2);
 }
 
 .cfg-f {

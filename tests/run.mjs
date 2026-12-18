@@ -13,6 +13,8 @@ const offlineSuites = [
   'local-engine-regressions.mjs',
   'local-workspace-regressions.mjs',
   'mcp-regressions.mjs',
+  'minimax-h3-regressions.mjs',
+  'minimax-h3-workspace-regressions.mjs',
   'polish-regressions.js',
   'pose-pair-regressions.js',
   'pose-picker-regressions.js',

@@ -723,7 +723,36 @@
           <p>在项目目录运行 <code>npm start</code>，然后 <a href="http://127.0.0.1:8787/#studio" target="_blank" rel="noopener">打开本机工作台</a></p>
         </details>
         <p class="fine" id="cfHelp"></p>
+        <label class="fld" id="cfComfyModeW" hidden>ComfyUI 模式
+          <select id="cfComfyMode">
+            <option value="img2img">SD Checkpoint（单图 img2img）</option>
+            <option value="minimax-h3">MiniMax H3 Image（本地多图 / 文生图）</option>
+          </select>
+        </label>
         <label class="fld" id="cfCheckpointW" hidden>本机模型<select id="cfCheckpoint"></select></label>
+        <div id="cfMiniMaxW" class="mm-box" hidden>
+          <label class="fld">Diffusion 模型（UNET）<select id="cfMmUnet"></select></label>
+          <label class="fld">文本编码器（CLIP · minimax）<select id="cfMmClip"></select></label>
+          <label class="fld">VAE<select id="cfMmVae"></select></label>
+          <label class="fld">目标分辨率
+            <select id="cfMmMp">
+              <option value="4">4 MP（快速 / 省显存）</option>
+              <option value="8">8 MP（平衡）</option>
+              <option value="16">16 MP（原生最高）</option>
+            </select>
+          </label>
+          <label class="tg mm-tg"><input type="checkbox" id="cfMmPe"><span>启用 Prompt Enhancer（Qwen 润色）</span></label>
+          <label class="fld" id="cfMmPeClipW" hidden>PE 文本模型<select id="cfMmPeClip"></select></label>
+          <details class="fine mm-adv" id="cfMmAdv">
+            <summary>MiniMax H3 高级参数</summary>
+            <div class="mm-adv-b">
+              <label class="fld">采样步数（Steps）<input id="cfMmSteps" type="number" min="1" max="50" step="1" value="6"></label>
+              <label class="fld">LoRA（可选）<select id="cfMmLora"></select></label>
+              <label class="fld" id="cfMmLoraStrW" hidden>LoRA 强度<input id="cfMmLoraStr" type="number" min="0" max="2" step="0.05" value="1"></label>
+              <label class="tg mm-tg"><input type="checkbox" id="cfMmAutoTags" checked><span>自动将参考图编号转为 &lt;Picture N&gt;</span></label>
+            </div>
+          </details>
+        </div>
 
         <div class="grp">连接</div>
         <label class="fld">Base URL<input id="cfBase" placeholder="https://api.openai.com" spellcheck="false"></label>

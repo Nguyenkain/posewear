@@ -17,6 +17,7 @@
   const PROV = { ...providers };
   const localEngine = document.documentElement.dataset.localEngine;
   const localPreset = document.documentElement.dataset.localPreset === '1';
+  const defaultComfyPreset = document.documentElement.dataset.localComfyPreset === 'minimax-h3' ? 'minimax-h3' : 'img2img';
 
   $('#cfLocalSetup').hidden = !!localEngine;
   if (localEngine) {
@@ -30,13 +31,20 @@
     $('#cfg .prov').append(label);
   }
 
-  const configured = (settings = cfg) =>
-    settings.prov === 'local'
+  const isMiniMaxMode = (settings = cfg) =>
+    settings.prov === 'local' && localPreset && settings.comfyMode === 'minimax-h3';
+
+  const configured = (settings = cfg) => {
+    if (isMiniMaxMode(settings)) {
+      return Boolean(localEngine && settings.mmUnet && settings.mmClip && settings.mmVae && (!settings.mmPe || settings.mmPeClip));
+    }
+    return settings.prov === 'local'
       ? !!localEngine && (!localPreset || !!settings.checkpoint)
       : !!settings.key;
+  };
 
   const defaultConfig = {
-    prov: localEngine && !localPreset ? 'local' : 'openai',
+    prov: localEngine && (!localPreset || defaultComfyPreset === 'minimax-h3') ? 'local' : 'openai',
     base: '',
     key: '',
     model: '',
@@ -47,6 +55,17 @@
     responseFormat: '',
     proto: 'edits',
     proxy: false,
+    comfyMode: defaultComfyPreset,
+    mmUnet: '',
+    mmClip: '',
+    mmVae: '',
+    mmMp: '4',
+    mmPe: false,
+    mmPeClip: '',
+    mmSteps: '6',
+    mmLora: '',
+    mmLoraStr: '1',
+    mmAutoTags: true,
   };
   const storedConfig = LS('wbCfg');
   const cfg = { ...defaultConfig, ...(Object.hasOwn(PROV, storedConfig?.prov) ? storedConfig : {}) };
@@ -153,17 +172,28 @@
   }
 
   // ---------- Helpers ----------
-  const modelOf = (settings = cfg) =>
-    settings.prov === 'local' && localPreset
+  const modelOf = (settings = cfg) => {
+    if (isMiniMaxMode(settings)) return settings.mmUnet || 'MiniMax H3 Image';
+    return settings.prov === 'local' && localPreset
       ? settings.checkpoint
       : (settings.model || '').trim() || PROV[settings.prov].model;
+  };
 
   const provLabel = () =>
     configured()
-      ? [PROV[cfg.prov].name, cfg.prov !== 'local' && modelOf()].filter(Boolean).join(' · ')
+      ? [PROV[cfg.prov].name, (cfg.prov !== 'local' || isMiniMaxMode(cfg)) && modelOf()].filter(Boolean).join(' · ')
       : '';
 
   function configError(settings) {
+    if (isMiniMaxMode(settings)) {
+      if (!settings.mmUnet || !settings.mmClip || !settings.mmVae) {
+        return '请先测试连接并选择 MiniMax H3 的 UNET / CLIP / VAE 模型';
+      }
+      if (settings.mmPe && !settings.mmPeClip) {
+        return '启用 Prompt Enhancer 时需要选择 PE 文本模型';
+      }
+      return '';
+    }
     if (settings.prov === 'local') return localPreset && !settings.checkpoint ? '请先测试连接并选择本机模型' : '';
     if (settings.prov === 'custom' && !settings.base) return '自定义中转需要填写 Base URL';
     if (settings.prov === 'custom' && settings.proto === 'chat' && settings.proxy) return '聊天生图仅支持直连，请关闭本站代理。';
@@ -1745,6 +1775,7 @@
 
   // ---------- Provider Settings Dialog ----------
   let checkpoints = [];
+  let mmModels = { unets: [], clips: [], vaes: [], loras: [] };
   let connectionCheck = null;
 
   function cancelConnectionCheck() {
@@ -1752,10 +1783,40 @@
     connectionCheck = null;
   }
 
+  function populateSelect(field, placeholder, selected, files) {
+    const options = selected && !files.includes(selected) ? [selected, ...files] : files;
+    field.replaceChildren(new Option(placeholder, ''), ...options.map(file => new Option(file, file)));
+    field.value = options.includes(selected) ? selected : '';
+  }
+
   function showCheckpoints(selected, files) {
-    const field = $('#cfCheckpoint');
-    field.replaceChildren(new Option('选择模型', ''), ...files.map(file => new Option(file, file)));
-    field.value = files.includes(selected) ? selected : '';
+    populateSelect($('#cfCheckpoint'), '选择模型', selected, files);
+  }
+
+  function showMiniMaxModels(settings, lists = mmModels) {
+    populateSelect($('#cfMmUnet'), '请选择模型', settings.mmUnet, lists.unets);
+    populateSelect($('#cfMmClip'), '请选择模型', settings.mmClip, lists.clips);
+    populateSelect($('#cfMmVae'), '请选择模型', settings.mmVae, lists.vaes);
+    populateSelect($('#cfMmPeClip'), '请选择模型', settings.mmPeClip, lists.clips);
+    populateSelect($('#cfMmLora'), '不使用 LoRA', settings.mmLora, lists.loras);
+  }
+
+  function syncComfyFields() {
+    const prov = $('[name=prov]:checked').value;
+    const preset = prov === 'local' && localPreset;
+    const mm = preset && $('#cfComfyMode').value === 'minimax-h3';
+    $('#cfComfyModeW').hidden = !preset;
+    $('#cfCheckpointW').hidden = !preset || mm;
+    $('#cfMiniMaxW').hidden = !mm;
+    $('#cfMmPeClipW').hidden = !mm || !$('#cfMmPe').checked;
+    $('#cfMmLoraStrW').hidden = !mm || !$('#cfMmLora').value;
+    if (prov === 'local') {
+      $('#cfHelp').textContent = !preset
+        ? '使用本机已启动的引擎。'
+        : mm
+          ? '支持 0–16 张参考图（MiniMax H3 Image）。点击「测试连接」自动识别本机模型。'
+          : '使用一张参考图。测试连接后选择模型。';
+    }
   }
 
   function relayFields() {
@@ -1775,13 +1836,15 @@
   function cfgFill(settings) {
     cancelConnectionCheck();
     const preset = settings.prov === 'local' && localPreset;
-    $('#cfCheckpointW').hidden = !preset;
-    if (preset) {
-      const files = settings.checkpoint && !checkpoints.includes(settings.checkpoint)
-        ? [settings.checkpoint, ...checkpoints]
-        : checkpoints;
-      showCheckpoints(settings.checkpoint, files);
-    }
+    const comfyMode = settings.comfyMode === 'minimax-h3' ? 'minimax-h3' : 'img2img';
+    $('#cfComfyMode').value = comfyMode;
+    showCheckpoints(settings.checkpoint, checkpoints);
+    showMiniMaxModels(settings, mmModels);
+    $('#cfMmMp').value = ['4', '8', '16'].includes(String(settings.mmMp)) ? String(settings.mmMp) : '4';
+    $('#cfMmPe').checked = !!settings.mmPe;
+    $('#cfMmSteps').value = String(settings.mmSteps || '6');
+    $('#cfMmLoraStr').value = String(settings.mmLoraStr || '1');
+    $('#cfMmAutoTags').checked = settings.mmAutoTags !== false;
     $('#cfg').classList.toggle('local-engine', settings.prov === 'local');
     $$('[name=prov]').forEach(r => { r.checked = r.value === settings.prov; });
     const P = PROV[settings.prov];
@@ -1821,6 +1884,7 @@
         gemini: '在 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> 免费获取 API Key（AIza 开头）。',
         seedream: '在 <a href="https://console.volcengine.com/ark" target="_blank" rel="noopener">火山方舟控制台</a> 开通 Seedream 模型并创建 API Key；会自动走本站代理。',
       })[settings.prov] || '';
+    syncComfyFields();
     relayFields();
     $('#cfMsg').textContent = '';
     $('#cfMsg').className = 'fine';
@@ -1841,7 +1905,20 @@
       proto: $('#cfProto').value,
       proxy: $('#cfProxy').checked,
     };
-    if (prov === 'local' && localPreset) settings.checkpoint = $('#cfCheckpoint').value;
+    if (prov === 'local' && localPreset) {
+      settings.comfyMode = $('#cfComfyMode').value === 'minimax-h3' ? 'minimax-h3' : 'img2img';
+      settings.checkpoint = $('#cfCheckpoint').value;
+      settings.mmUnet = $('#cfMmUnet').value;
+      settings.mmClip = $('#cfMmClip').value;
+      settings.mmVae = $('#cfMmVae').value;
+      settings.mmMp = $('#cfMmMp').value || '4';
+      settings.mmPe = $('#cfMmPe').checked;
+      settings.mmPeClip = $('#cfMmPeClip').value;
+      settings.mmSteps = String(Math.min(50, Math.max(1, Math.round(Number($('#cfMmSteps').value) || 6))));
+      settings.mmLora = $('#cfMmLora').value;
+      settings.mmLoraStr = String(Number.isFinite(Number($('#cfMmLoraStr').value)) ? Number($('#cfMmLoraStr').value) : 1);
+      settings.mmAutoTags = $('#cfMmAutoTags').checked;
+    }
     return settings;
   }
 
@@ -1896,6 +1973,9 @@
     };
   });
   $('#cfProto').onchange = relayFields;
+  $('#cfComfyMode').onchange = syncComfyFields;
+  $('#cfMmPe').onchange = syncComfyFields;
+  $('#cfMmLora').onchange = syncComfyFields;
   for (const input of [$('#cfBase'), $('#cfModel'), $('#cfProto')]) {
     input.addEventListener('input', () => {
       $$('#cfPresets .on').forEach(el => el.classList.remove('on'));
@@ -1988,11 +2068,38 @@
         if (!check.signal.aborted) msg(result);
         return;
       }
-      const reply = await fetch('/api/local/status', { headers: { 'x-posewear-local': '1' }, signal: check.signal });
+      const statusUrl = isMiniMaxMode(settings) ? '/api/local/status?preset=minimax-h3' : '/api/local/status';
+      const reply = await fetch(statusUrl, { headers: { 'x-posewear-local': '1' }, signal: check.signal });
       if (localPreset && reply.status === 503) throw Error('无法连接本机 ComfyUI。请先启动服务，再测试连接。');
       if (!reply.ok) throw Error(await reply.text());
       const status = await reply.json();
       if (check.signal.aborted) return;
+      if (isMiniMaxMode(settings)) {
+        mmModels = {
+          unets: status.unets || [],
+          clips: status.clips || [],
+          vaes: status.vaes || [],
+          loras: status.loras || [],
+        };
+        const d = status.defaults || {};
+        showMiniMaxModels({
+          mmUnet: $('#cfMmUnet').value || d.unet || '',
+          mmClip: $('#cfMmClip').value || d.clip || '',
+          mmVae: $('#cfMmVae').value || d.vae || '',
+          mmPeClip: $('#cfMmPeClip').value || d.peClip || '',
+          mmLora: $('#cfMmLora').value || '',
+        }, mmModels);
+        syncComfyFields();
+        if (!status.supported) {
+          return msg('ComfyUI 未找到 MiniMaxH3ImageConditioning 节点，请先将 ComfyUI 更新至 v0.45.0 及以上。', 1);
+        }
+        if (!mmModels.unets.length || !mmModels.clips.length || !mmModels.vaes.length) {
+          return msg('ComfyUI 已连接，但未检测到可用的 MiniMax H3 模型文件', 1);
+        }
+        return msg(status.peSupported
+          ? 'MiniMax H3 已连接（Prompt Enhancer 可用）'
+          : 'MiniMax H3 已连接（未检测到 TextGenerateV2，Prompt Enhancer 不可用）');
+      }
       if (localPreset) {
         checkpoints = status.checkpoints;
         showCheckpoints($('#cfCheckpoint').value, checkpoints);
@@ -2280,7 +2387,7 @@
           let timedOut = false, taskId = opts.resume?.taskId;
           let result;
           const timeout = () => { timedOut = true; request.abort(); };
-          let timer = setTimeout(timeout, window.__TMO || (taskId ? 600000 : 180000));
+          let timer = setTimeout(timeout, window.__TMO || (taskId || settings.prov === 'local' ? 600000 : 180000));
           try {
             result = await generateImage({
               resumeTaskId: taskId,
@@ -2301,7 +2408,22 @@
                 stage('正在查询生图任务…');
               },
               model: modelOf(settings),
-              checkpoint: localPreset ? settings.checkpoint : null,
+              checkpoint: localPreset && !isMiniMaxMode(settings) ? settings.checkpoint : null,
+              comfy: isMiniMaxMode(settings)
+                ? {
+                    mode: 'minimax-h3',
+                    unet: settings.mmUnet,
+                    clip: settings.mmClip,
+                    vae: settings.mmVae,
+                    megapixels: settings.mmMp,
+                    enablePe: !!settings.mmPe,
+                    peClip: settings.mmPeClip,
+                    steps: settings.mmSteps,
+                    lora: settings.mmLora,
+                    loraStrength: settings.mmLoraStr,
+                    autoPictureTags: settings.mmAutoTags !== false,
+                  }
+                : null,
             });
             request.signal.throwIfAborted();
           } catch (error) {
@@ -2312,7 +2434,9 @@
             }
             if (timedOut && !signal.aborted) {
               const e = Error('timeout');
-              e.zh = '等了 3 分钟还没有返回。服务商可能正忙，稍后点「重试」。';
+              e.zh = settings.prov === 'local'
+                ? '等了 10 分钟还没有返回。本机模型可能仍在加载或生成中，稍后点「重试」。'
+                : '等了 3 分钟还没有返回。服务商可能正忙，稍后点「重试」。';
               throw e;
             }
             throw error;
@@ -2535,7 +2659,9 @@
     try {
       const parsed = JSON.parse(await e.target.files[0].text());
       const incoming = parsed.cfg || parsed;
-      if (!Object.hasOwn(PROV, incoming.prov) || ['base', 'key', 'model', 'checkpoint'].some(k => incoming[k] != null && typeof incoming[k] !== 'string')) {
+      if (!Object.hasOwn(PROV, incoming.prov) ||
+          ['base', 'key', 'model', 'checkpoint', 'comfyMode', 'mmUnet', 'mmClip', 'mmVae', 'mmMp', 'mmPeClip', 'mmSteps', 'mmLora', 'mmLoraStr'].some(k => incoming[k] != null && typeof incoming[k] !== 'string') ||
+          ['mmPe', 'mmAutoTags'].some(k => incoming[k] != null && typeof incoming[k] !== 'boolean')) {
         throw Error();
       }
       cfgFill({ ...defaultConfig, ...incoming, key: incoming.key || '' });

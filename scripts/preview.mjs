@@ -6,7 +6,11 @@ import { Readable } from 'node:stream';
 import { catalogIndex, catalogNames, publishedSite, readCatalog } from './catalog-source.mjs';
 import { onRequest } from '../functions/api/proxy.js';
 import { localEngine, localRequest } from './local-engine.mjs';
-const engine = localEngine(process.env);
+const presetArg = process.argv.find(arg => arg.startsWith('--preset='));
+const previewEnv = presetArg && !process.env.POSEWEAR_COMFY_PRESET
+  ? { ...process.env, POSEWEAR_COMFY_PRESET: presetArg.slice('--preset='.length) }
+  : process.env;
+const engine = localEngine(previewEnv);
 
 const root = fileURLToPath(new URL('../src/', import.meta.url));
 const stagedPages = process.env.POSEWEAR_STAGING || fileURLToPath(new URL('../dist/', import.meta.url));
@@ -96,7 +100,8 @@ const server = http.createServer(async (req,res) => {
         }
         if (rel === 'index.html' && engine) {
           const preset = engine.preset ? ' data-local-preset="1"' : '';
-          content = content.toString().replace('<html ',`<html data-local-engine="${engine.name}"${preset} `);
+          const comfyPreset = engine.preset && engine.comfyPreset ? ` data-local-comfy-preset="${engine.comfyPreset}"` : '';
+          content = content.toString().replace('<html ',`<html data-local-engine="${engine.name}"${preset}${comfyPreset} `);
         }
         if (rel === 'app.js') content = content.toString().replace("const AH='';","const AH='"+media+"/';");
         res.writeHead(200,{'content-type':mime[path.extname(rel)] || 'application/octet-stream','cache-control':'no-store'}).end(content);

@@ -10,15 +10,34 @@
 
 自带工作流加载你在界面上选定的 checkpoint，使用一张参考图。画幅选「自动」会沿用参考图比例，手动选比例会居中裁切到对应画幅。[查看工作流](comfyui/img2img-api.json)
 
+### MiniMax H3 Image 原生模式（推荐多参考图 / 文生图）
+
+本仓库已内置 **MiniMax H3 Image（本地 open-weight）** 支持，无需手改 JSON，支持 **0–16 张参考图**（人物、服装、姿势、发型、表情、场景自由组合）与纯文生图：
+
+1. 将 **ComfyUI** 更新至 **v0.45.0 及以上**（需内置 `MiniMaxH3ImageConditioning` 节点），并将模型放入对应目录：
+   - `models/diffusion_models/`：`minimax_h3_image_pruned_int8_convrot.safetensors`（或 `bf16` / `w4a8`）
+   - `models/text_encoders/`：`qwen3vl_32b_minimax_h3_int8_convrot.safetensors`（可选 Prompt Enhancer：`qwen3.5_9b_w4a8_gptq.safetensors`）
+   - `models/vae/`：`minimax_h3_image_vae_fp16.safetensors`
+2. 启动 PoseWear：运行 `npm start`（或在设置里切换 ComfyUI 模式），也可直接运行 `npm run start:minimax` 默认进入 MiniMax H3 Image 模式。
+3. 打开工作台设置 → 选择「ComfyUI」→ 模式选「MiniMax H3 Image」→ 点击「测试连接」，自动识别本机 `UNET`、`CLIP`、`VAE`、`LoRA` 与 `TextGenerateV2`（Prompt Enhancer），选择目标分辨率（`4 MP` / `8 MP` / `16 MP`）并保存即可。
+4. 工作台默认会自动把提示词中的 `Image N` / `图 N` / `Ảnh N` 转为 MiniMax H3 Image 所需的 `<Picture N>` 标签；选择「自动」画幅时，生成尺寸会跟随 `<Picture 1>` 比例（纯文生图默认 `2048×2048`）。
+5. 常用环境变量：
+   - `POSEWEAR_LOCAL_URL`：指定 ComfyUI 地址（默认 `http://127.0.0.1:8188`）。
+   - `POSEWEAR_ALLOW_REMOTE_LOCAL_ENGINE=1`：允许 `POSEWEAR_LOCAL_URL` 指向局域网或远程 ComfyUI 服务。
+   - `POSEWEAR_LOCAL_TIMEOUT_MS`：生成超时毫秒数（默认 `600000`，即 10 分钟）。
+
+> Hướng dẫn nhanh tiếng Việt: Chạy `npm run start:minimax`, mở Studio → Cài đặt → chọn **ComfyUI** → **MiniMax H3 Image**, bấm **Kiểm tra kết nối** để tự nhận diện model (`UNET`, `CLIP minimax`, `VAE`, `LoRA` và `PE` nếu có) trên ComfyUI ≥ v0.45.0, chọn mức phân giải `4 MP` / `8 MP` / `16 MP` và lưu lại. PoseWear sẽ tự dựng workflow động cho 0–16 ảnh tham chiếu và tự chuyển `Image N` / `Ảnh N` sang thẻ `<Picture N>`.
+
 ### 附带与自定义多参考图工作流
 
-仓库在 `docs/comfyui/` 下提供了三份可直接修改模型文件名后使用的 API 模板：
+仓库在 `docs/comfyui/` 下提供了四份可直接修改模型文件名后使用的 API 模板：
 
 | 模板文件 | 参考图数量 | 适用场景 |
 | --- | --- | --- |
 | [`img2img-api.json`](comfyui/img2img-api.json) | 1 张 | 默认图生图预设（支持自动或指定画幅）。 |
 | [`depth-controlnet-api.json`](comfyui/depth-controlnet-api.json) | 1 张 | 搭配衣姿**深度姿势库**使用 ControlNet Depth 控图，核显或中小显存也更稳。 |
 | [`multi-ref-qwen-edit-api.json`](comfyui/multi-ref-qwen-edit-api.json) | 3 张 | 人物 + 服装 + 姿势三图联动，基于 ComfyUI 原生 `TextEncodeQwenImageEditPlus`（Qwen-Image-Edit 2509 / 2511）。 |
+| [`minimax-h3-image-api.json`](comfyui/minimax-h3-image-api.json) | 3 张 | MiniMax H3 Image 静态 3 图 API 模板（6 steps, CFG 1.0, `euler` + `simple`）。 |
 
 若要使用上述模板或自己的多图工作流，请替换模板中的模型文件名（或按下表在 ComfyUI 中设置节点标题并导出 API JSON），再重新启动 PoseWear：
 

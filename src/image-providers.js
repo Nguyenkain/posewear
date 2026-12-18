@@ -227,15 +227,32 @@ self.PoseWearImageProviders = (() => {
   }
 
   async function generateLocal(job) {
-    const { images, prompt, ratio, checkpoint, signal } = job;
+    const { images, prompt, ratio, checkpoint, comfy, signal } = job;
     const form = new FormData();
     form.set('prompt', prompt);
-    if (checkpoint) form.set('checkpoint', checkpoint);
-    if (ratio !== 'auto') {
-      const [width, height] = ratio.split(':').map(Number);
-      const unit = 1024 / Math.max(width, height);
-      const pixels = n => Math.round(n * unit / 8) * 8;
-      form.set('size', pixels(width) + 'x' + pixels(height));
+    if (comfy?.mode === 'minimax-h3') {
+      form.set('comfyPreset', 'minimax-h3');
+      form.set('unet', comfy.unet || '');
+      form.set('clip', comfy.clip || '');
+      form.set('vae', comfy.vae || '');
+      form.set('megapixels', String(comfy.megapixels || '4'));
+      form.set('ratio', ratio || 'auto');
+      form.set('steps', String(comfy.steps || '6'));
+      form.set('enablePe', comfy.enablePe ? '1' : '0');
+      if (comfy.enablePe && comfy.peClip) form.set('peClip', comfy.peClip);
+      if (comfy.lora) {
+        form.set('lora', comfy.lora);
+        form.set('loraStrength', String(comfy.loraStrength ?? '1'));
+      }
+      form.set('autoPictureTags', comfy.autoPictureTags === false ? '0' : '1');
+    } else {
+      if (checkpoint) form.set('checkpoint', checkpoint);
+      if (ratio !== 'auto') {
+        const [width, height] = ratio.split(':').map(Number);
+        const unit = 1024 / Math.max(width, height);
+        const pixels = n => Math.round(n * unit / 8) * 8;
+        form.set('size', pixels(width) + 'x' + pixels(height));
+      }
     }
     images.forEach((image, i) => form.append('image[]', image, 'reference-' + (i + 1) + '.jpg'));
     const reply = await fetch('/api/local/generate', { method: 'POST', headers: { 'x-posewear-local': '1' }, body: form, signal });

@@ -130,7 +130,7 @@ Mỗi tư thế đều có cặp **phác thảo nét vẽ** và **bản đồ đ
 | Cách dùng | Phù hợp khi | Cơ chế hoạt động |
 | :--- | :--- | :--- |
 | **API Key đám mây** | Dùng ngay mô hình 2026 & hàng đợi nền | Hỗ trợ OpenAI (`gpt-image-2.5` / `1`), Gemini (`gemini-nano-banana-2.1` / `3.1`), Seedream `5.5 / 5.0` cùng **6 cài đặt sẵn trung chuyển** (OpenAI Images, xAI Grok, FLUX.2, Qwen-Image, Gemini Relay, Cổng cục bộ) và hàng đợi Web Worker chạy nền. [Hướng dẫn trung chuyển →](docs/image-relays.md) |
-| **Engine cục bộ** | Ưu tiên riêng tư tuyệt đối, không tốn phí API | Kết nối trực tiếp **ComfyUI** hoặc **stable-diffusion.cpp** (`sd-server`) trên máy bạn. Đi kèm mẫu workflow img2img, **ControlNet Depth** và **Qwen-Image-Edit 3 ảnh tham chiếu**. [Hướng dẫn thiết lập →](docs/local-engines.md) |
+| **Engine cục bộ** | Ưu tiên riêng tư tuyệt đối, không tốn phí API | Kết nối trực tiếp **ComfyUI** (hỗ trợ native **MiniMax H3 Image** 0–16 ảnh tham chiếu qua `npm run start:minimax`, cùng img2img, **ControlNet Depth** và **Qwen-Image-Edit**) hoặc **stable-diffusion.cpp** (`sd-server`) trên máy bạn. [Hướng dẫn thiết lập →](docs/local-engines.md) |
 | **AI Agent (MCP)** | Giao cho Codex / Claude tự tìm ảnh tham chiếu | Kèm máy chủ MCP stdio chỉ đọc và Skill chọn ảnh để agent tự tra cứu 12 thư viện, chọn đúng góc chụp và lắp prompt kèm đường dẫn ảnh. [Tài liệu MCP →](mcp/README.md) |
 
 ```sh
